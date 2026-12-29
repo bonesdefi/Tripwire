@@ -121,9 +121,40 @@ it in that session.
 | `panel`          | `[]`                     | `provider/model` entries; providers: `anthropic`, `openai`, `google`. Keys via `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`.                        |
 | `quorum`         | `majority`               | `unanimous` makes any dissenting verdict block.                                                                                                                                 |
 | `checks`         | all three                | `intent_match`, `source_grounding`, `bounds_and_sanity` — every check must pass.                                                                                                |
-| `on_fail`        | `block`                  | `block` returns a structured machine-actionable error; `hold` refuses pending human approval.                                                                                   |
+| `on_fail`        | `block`                  | `block` returns a structured machine-actionable error; `hold` asks a person (see [Human approval](#human-approval)).                                                            |
 | `fail_mode`      | `closed`                 | `closed`: verifier timeouts/malformed output/missing keys count as FAIL votes. `open`: errored verifiers abstain (returned fail verdicts still block). Keep money paths closed. |
 | `timeout_ms`     | `8000`                   | Per-verifier budget, enforced by the panel itself.                                                                                                                              |
+
+### Human approval
+
+```yaml
+rules:
+  - match: { tool: 'outbox__send' }
+    sensitive_params:
+      to: { provenance: trusted }
+      cc: { provenance: trusted }
+    verify:
+      on_fail: hold
+      approval_timeout_ms: 300000 # optional; default 5 minutes
+```
+
+When a check fails, `hold` pauses the call and asks the person through the
+application, using MCP elicitation. The prompt shows each questionable value
+in full, where it came from, any reviewer objections, and the whole action
+(long fields are cut, and marked where they are). Calls that pass their checks
+run without a prompt.
+
+- **One yes covers one call.** It does not make the value trusted.
+- **A no lasts for the session.** The same values are not asked about again,
+  even if the agent rewords the rest.
+- **Anything else blocks:** no elicitation support, no answer, a dismissed
+  prompt, an unexpected answer, or a call the agent cancelled.
+- **Not everything can be approved.** Missing or unreadable parameters, more
+  than 20 questionable values, or one over 500 characters are blocked outright.
+
+The application must support form elicitation, and must wait: many MCP clients
+give up on a tool call after 60 seconds unless configured otherwise. Try it
+with `npm run demo:email -- --ask`.
 
 ## `transport`
 

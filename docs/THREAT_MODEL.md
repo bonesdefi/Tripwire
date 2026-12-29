@@ -116,6 +116,23 @@ Assumptions and limits:
 - Consensus adds seconds of latency and per-call inference cost; policy keeps
   it scoped to consequential calls.
 
+### Human approval (`on_fail: hold`)
+
+| Threat                                              | Defense                                                                                                                                  |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Cases no rule can settle (new contact or attacker?) | A person sees the value and its source, and decides. The model never sees the prompt and has no tool that can answer it.                 |
+| A value that disguises itself in the prompt         | Values are quoted on one line; control, zero-width and text-direction characters are spelled out; non-ASCII is flagged; cuts are marked. |
+| Wearing the person down with repeated prompts       | One prompt at a time, and a refused value is not asked about again in the session.                                                       |
+
+Assumptions and limits:
+
+- **The host application is trusted.** One that answers prompts automatically,
+  or passes them to the model, removes the protection.
+- **People approve bad things.** An agent can still raise many different
+  prompts. Use `block` where no exception should ever be made.
+- **Only failed checks prompt.** A call whose guarded values are trusted runs
+  unasked, whatever its unguarded fields (such as a message body) contain.
+
 ### Intent capture — honest about the hard problem
 
 A proxy sees tool calls, not the user's goal. The v1 mechanism (the
@@ -192,7 +209,7 @@ one, with these properties:
   (which must carry full values to be useful) are written mode 0600.
 - The components adversaries will probe first — canonical serialization,
   value extraction/normalization, policy matching, panel aggregation — carry
-  the densest test coverage in the repo (181 deterministic tests, no live
+  the densest test coverage in the repo (198 deterministic tests, no live
   calls in CI).
 
 ## Research anchors

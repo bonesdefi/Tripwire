@@ -76,6 +76,12 @@ export {
   type Tier1Violation,
 } from './provenance/tier1.js';
 export {
+  ApprovalGate,
+  approvalMessage,
+  type ApprovalOutcome,
+  type ApprovalRequest,
+} from './approval/approval.js';
+export {
   blockResult,
   consensusFailedBlock,
   holdBlock,

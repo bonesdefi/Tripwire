@@ -62,6 +62,8 @@ export const VerifySchema = z
     on_fail: z.enum(['block', 'hold']).default('block'),
     fail_mode: z.enum(['closed', 'open']).default('closed'),
     timeout_ms: z.number().int().positive().default(8000),
+    /** With `on_fail: hold`: how long to wait for a person. Default 5 minutes. */
+    approval_timeout_ms: z.number().int().positive().max(2_147_483_647).optional(),
   })
   .superRefine((verify, ctx) => {
     if (verify.tiers.includes('consensus') && verify.panel.length === 0) {

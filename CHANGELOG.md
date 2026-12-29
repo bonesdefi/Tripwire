@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Human approval.** `on_fail: hold` now pauses the call and asks the person
+  through the application (MCP elicitation), then runs it only on a yes.
+  Before, it always blocked. See
+  [docs/POLICY.md](docs/POLICY.md#human-approval).
+- New `approval_timeout_ms` setting, and `npm run demo:email`.
+
 ## 0.4.0
 
 Closes ways around the Tier 1 provenance check. **Upgrade if you run 0.3.x.**

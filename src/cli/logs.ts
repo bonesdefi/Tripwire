@@ -33,8 +33,11 @@ export function describeEntry(entry: AuditEntry): string | undefined {
         typeof consensus === 'object' && consensus?.decision === 'pass'
           ? ' — AI reviewers approved'
           : '';
-      return `ALLOWED  ${tool}${aiNote}`;
+      const humanNote = data.approved_by_human === true ? ' — approved by a person' : '';
+      return `ALLOWED  ${tool}${aiNote}${humanNote}`;
     }
+    case 'approval_requested':
+      return `WAITING  ${tool} — needs a person to approve it`;
     case 'tool_call_blocked':
       return `BLOCKED  ${tool} — ${blockReason(String(data.code), data)}`;
     case 'tool_call_failed':
@@ -74,7 +77,13 @@ function blockReason(code: string, data: Record<string, unknown>): string {
     case 'unmatched_tool':
       return 'no rule covers this tool and policy blocks unknowns';
     case 'hold_required':
-      return 'policy requires human approval';
+      return data.approval === 'unavailable'
+        ? 'it needs approval, and the app could not show the question'
+        : 'it needs approval, and nobody approved it';
+    case 'approval_declined':
+      return data.approval === 'declined_earlier'
+        ? 'a person had already said no'
+        : 'a person said no';
     default:
       return code;
   }

@@ -61,7 +61,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "demo:email": "tsx demo/run-email-demo.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",

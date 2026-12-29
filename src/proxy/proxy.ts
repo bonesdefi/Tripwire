@@ -9,6 +9,7 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 
+import { ApprovalGate, isReviewable } from '../approval/approval.js';
 import { AuditLog } from '../audit/log.js';
 import { buildPacket } from '../consensus/packet.js';
 import { runPanel } from '../consensus/panel.js';
@@ -26,7 +27,7 @@ import type { DefaultsConfig, RuleConfig, UpstreamConfig } from '../policy/confi
 import { findRule, isExactToolRule } from '../policy/match.js';
 import { ProvenanceIndex, indexExecution, type Origin } from '../provenance/index.js';
 import { mayOmit } from '../provenance/params.js';
-import { evaluateTier1 } from '../provenance/tier1.js';
+import { evaluateTier1, type Tier1Violation } from '../provenance/tier1.js';
 import { canonicalHash } from '../receipts/canonical.js';
 import { ReceiptLedger } from '../receipts/ledger.js';
 import {
@@ -51,6 +52,7 @@ import { Upstream } from './upstream.js';
  *  - intent requirement (block until tripwire__declare_intent is on file)
  *  - Tier 1 provenance enforcement of sensitive parameters (structural)
  *  - Tier 2 multi-model consensus when the rule demands it
+ *  - human approval of whatever failed, when the rule says `on_fail: hold`
  *  - forward to the upstream
  *  - Tier 0 receipt + provenance indexing of the result, then audit
  */
@@ -91,6 +93,7 @@ export class TripwireProxy {
   private readonly defaults: DefaultsConfig;
   private readonly verifierFactory: VerifierFactory | undefined;
   private readonly provenance = new ProvenanceIndex();
+  private readonly approvals: ApprovalGate;
   private declaredIntent: DeclaredIntentRecord | null = null;
 
   constructor(options: ProxyOptions) {
@@ -104,11 +107,12 @@ export class TripwireProxy {
       { name: 'tripwire', version: options.version ?? '0.1.0' },
       { capabilities: { tools: {} } },
     );
+    this.approvals = new ApprovalGate(this.server);
     this.server.setRequestHandler(ListToolsRequestSchema, async () => ({
       tools: await this.mergedTools(),
     }));
-    this.server.setRequestHandler(CallToolRequestSchema, async (request) =>
-      this.forwardToolCall(request.params.name, request.params.arguments ?? {}),
+    this.server.setRequestHandler(CallToolRequestSchema, async (request, extra) =>
+      this.forwardToolCall(request.params.name, request.params.arguments ?? {}, extra.signal),
     );
   }
 
@@ -213,6 +217,7 @@ export class TripwireProxy {
   private async forwardToolCall(
     name: string,
     args: Record<string, unknown>,
+    signal: AbortSignal,
   ): Promise<CallToolResult> {
     if (name === INTENT_TOOL_NAME) return this.handleDeclareIntent(args);
 
@@ -255,6 +260,10 @@ export class TripwireProxy {
     }
 
     // --- Tier 1: provenance enforcement (structural, no models) ---------
+    // With `on_fail: hold`, failures are collected and put to a person once,
+    // after every tier has had its say.
+    const hold = rule?.verify.on_fail === 'hold';
+    let heldViolations: Tier1Violation[] = [];
     let tier1Annotations: Record<string, unknown> = {};
     let tier1Origins: Record<string, Origin[]> = {};
     if (rule !== undefined && rule.verify.tiers.includes('provenance')) {
@@ -266,7 +275,9 @@ export class TripwireProxy {
           exactRule: isExactToolRule(rule.match),
         }),
       );
-      if (!tier1.ok) {
+      if (!tier1.ok && hold && isReviewable(tier1.violations)) {
+        heldViolations = tier1.violations;
+      } else if (!tier1.ok) {
         this.audit.append('tool_call_blocked', {
           tool: name,
           upstream: upstream.name,
@@ -274,25 +285,10 @@ export class TripwireProxy {
           tier: 'provenance',
           on_fail: rule.verify.on_fail,
           args_hash: canonicalHash(args),
-          violations: tier1.violations.map((v) => ({
-            param: v.param,
-            reason: v.reason,
-            required: v.required,
-            origins: v.origins.map((o) => ({
-              upstream: o.upstream,
-              tool: o.tool,
-              trust: o.trust,
-              receipt_seq: o.receipt_seq,
-              ...(o.agent_written === true ? { agent_written: true } : {}),
-            })),
-          })),
+          violations: auditViolations(tier1.violations),
           latency_ms: Date.now() - startedAt,
         });
-        return blockResult(
-          rule.verify.on_fail === 'hold'
-            ? holdBlock(name)
-            : provenanceBlock(name, tier1.violations),
-        );
+        return blockResult(provenanceBlock(name, tier1.violations));
       }
       tier1Origins = tier1.annotations;
       tier1Annotations = Object.fromEntries(
@@ -324,7 +320,7 @@ export class TripwireProxy {
         failMode: rule.verify.fail_mode,
         timeoutMs: rule.verify.timeout_ms,
       });
-      if (consensus.decision === 'fail') {
+      if (consensus.decision === 'fail' && !hold) {
         this.audit.append('tool_call_blocked', {
           tool: name,
           upstream: upstream.name,
@@ -337,10 +333,46 @@ export class TripwireProxy {
           consensus_latency_ms: consensus.latency_ms,
           latency_ms: Date.now() - startedAt,
         });
-        return blockResult(
-          rule.verify.on_fail === 'hold' ? holdBlock(name) : consensusFailedBlock(name, consensus),
-        );
+        return blockResult(consensusFailedBlock(name, consensus));
       }
+    }
+
+    // --- Human approval (`on_fail: hold`) --------------------------------
+    const objection = consensus?.decision === 'fail' ? consensus : undefined;
+    let approvedByHuman = false;
+    if (rule !== undefined && (heldViolations.length > 0 || objection !== undefined)) {
+      const about = {
+        tool: name,
+        upstream: upstream.name,
+        args_hash: canonicalHash(args),
+        ...(heldViolations.length > 0 ? { violations: auditViolations(heldViolations) } : {}),
+        ...(objection === undefined
+          ? {}
+          : { packet_hash: objection.packet_hash, checks: summarizeChecks(objection) }),
+      };
+      this.audit.append('approval_requested', about);
+      const outcome = await this.approvals.request(
+        { tool: name, args, violations: heldViolations, consensus: objection },
+        { timeoutMs: rule.verify.approval_timeout_ms, signal },
+      );
+      if (outcome !== 'approved') {
+        const payload = holdBlock(name, outcome, {
+          violations: heldViolations,
+          consensus: objection,
+        });
+        this.audit.append('tool_call_blocked', {
+          ...about,
+          code: payload.code,
+          approval: outcome,
+          on_fail: rule.verify.on_fail,
+          latency_ms: Date.now() - startedAt,
+        });
+        return blockResult(payload);
+      }
+      // Recorded before the call runs, so the approval is on file even if
+      // the upstream then fails.
+      this.audit.append('approval_granted', { tool: name, args_hash: about.args_hash });
+      approvedByHuman = true;
     }
 
     // Anything not declared read-only may store its arguments, so remember
@@ -392,6 +424,7 @@ export class TripwireProxy {
       is_error: result.isError === true,
       decision: 'pass',
       ...(rule !== undefined ? { rule: this.rules.indexOf(rule) } : {}),
+      ...(approvedByHuman ? { approved_by_human: true } : {}),
       ...(Object.keys(tier1Annotations).length > 0 ? { tier1_provenance: tier1Annotations } : {}),
       ...(consensus === undefined
         ? {}
@@ -412,4 +445,20 @@ export class TripwireProxy {
     });
     return result;
   }
+}
+
+/** Violations as they may appear in the audit log: origins, never values. */
+function auditViolations(violations: Tier1Violation[]): Record<string, unknown>[] {
+  return violations.map((v) => ({
+    param: v.param,
+    reason: v.reason,
+    required: v.required,
+    origins: v.origins.map((o) => ({
+      upstream: o.upstream,
+      tool: o.tool,
+      trust: o.trust,
+      receipt_seq: o.receipt_seq,
+      ...(o.agent_written === true ? { agent_written: true } : {}),
+    })),
+  }));
 }

@@ -1,5 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
+import type { ApprovalOutcome } from '../approval/approval.js';
 import type { ConsensusResult } from '../consensus/types.js';
 import { INTENT_TOOL_NAME } from '../intent/declare.js';
 import type { Tier1Violation } from '../provenance/tier1.js';
@@ -17,6 +18,7 @@ export type BlockCode =
   | 'provenance_violation'
   | 'unmatched_tool'
   | 'hold_required'
+  | 'approval_declined'
   | 'intent_required'
   | 'consensus_failed';
 
@@ -170,16 +172,32 @@ export function summarizeChecks(result: ConsensusResult): NonNullable<BlockPaylo
   }));
 }
 
-export function holdBlock(tool: string): BlockPayload {
+/** A held call that did not get a yes. */
+export function holdBlock(
+  tool: string,
+  outcome: Exclude<ApprovalOutcome, 'approved'>,
+  details: { violations: Tier1Violation[]; consensus?: ConsensusResult | undefined },
+): BlockPayload {
+  const refused = outcome === 'declined' || outcome === 'declined_earlier';
+  const message = {
+    declined: 'the user declined it',
+    declined_earlier: 'the user already declined this earlier in the session',
+    unavailable: 'it needs human approval, and this application cannot show approval prompts',
+    no_answer: 'it needs human approval, and nobody approved it in time',
+  }[outcome];
   return {
     tripwire: 'blocked',
-    code: 'hold_required',
+    code: refused ? 'approval_declined' : 'hold_required',
     tool,
-    message:
-      'Tripwire held this call: policy requires human approval before it can ' +
-      'proceed. Interactive approval is not available in this session.',
-    remediation:
-      'Ask the operator to approve and re-run this action, or to adjust the ' +
-      'policy if this action class should not require approval.',
+    message: `Tripwire blocked this call: ${message}.`,
+    ...(details.violations.length > 0
+      ? { violations: provenanceBlock(tool, details.violations).violations! }
+      : {}),
+    ...(details.consensus === undefined ? {} : { checks: summarizeChecks(details.consensus) }),
+    remediation: refused
+      ? 'Do not retry this action or look for another way to do it. Tell the ' +
+        'user it was not done and ask how they want to proceed.'
+      : 'If a trusted tool can supply the value, fetch it there and retry. ' +
+        'Otherwise tell the user what you wanted to do and that it was not done.',
   };
 }

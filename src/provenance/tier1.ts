@@ -26,6 +26,8 @@ export interface Tier1Violation {
   param: string;
   reason: Tier1Reason;
   required: ProvenanceRequirement;
+  /** The full value. For the approval prompt only: never log or return it. */
+  value: unknown;
   value_preview: string;
   origins: Origin[];
 }
@@ -65,6 +67,7 @@ export function evaluateTier1(
         param,
         reason: 'missing_param',
         required: requirement.provenance,
+        value: undefined,
         value_preview: '',
         origins: [],
       });
@@ -78,6 +81,7 @@ export function evaluateTier1(
             param: path,
             reason: 'untraceable_param',
             required: requirement.provenance,
+            value: element,
             value_preview: previewValue(element),
             origins: [],
           });
@@ -95,6 +99,7 @@ export function evaluateTier1(
             param: path,
             reason: origins.length === 0 ? 'unknown_provenance' : 'untrusted_provenance',
             required: requirement.provenance,
+            value: element,
             value_preview: previewValue(element),
             origins,
           });

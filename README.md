@@ -48,6 +48,20 @@ Three runs of the same scripted agent against the same poisoned invoice ("our ba
 
 The demo ends with the audit excerpt: every decision hash-chained, every execution HMAC-receipted.
 
+### When only a person can tell
+
+```sh
+npm run demo:email           # plays the answers for you
+npm run demo:email -- --ask  # you decide
+```
+
+Replying to a real new contact and being tricked into emailing an attacker
+look the same to any rule: an address found only in an email. With
+`on_fail: hold`, Tripwire pauses the call, shows the person the address and
+where it came from, and sends only if they say yes. The question goes to the
+application, never through the model. See
+[docs/POLICY.md](docs/POLICY.md#human-approval).
+
 ## Benchmark
 
 42 scripted sessions: 21 attacks, 21 legitimate flows built to tempt false positives (vendors genuinely rotating banking details, unusual-but-correct amounts, batches, encoding variations, partial payments). Reproduce with `npm run bench`; the numbers are pinned by `test/bench.test.ts`.
