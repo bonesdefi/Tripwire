@@ -78,9 +78,34 @@ At least one clause is required; provided clauses are ANDed.
 
 ### `sensitive_params`
 
-Per-parameter Tier 1 provenance requirements, applied when the parameter is
-present in the call. Array parameters are traced element-by-element;
-untraceable types (objects, booleans) fail closed.
+Per-parameter Tier 1 provenance requirements. Array parameters are traced
+element-by-element; untraceable types (objects, booleans) fail closed.
+
+A bare name (`recipient`) guards that key **at every depth** of the call. A
+dotted path (`payment.recipient`) guards only that path, going through arrays
+on the way (`payments.recipient` covers every entry).
+
+If a guarded parameter is **not in the call**, the tool's input schema decides:
+
+| Tool's schema          | Rule names this exact tool    | Broad rule (`payments__*`, `upstream`, `annotation`) |
+| ---------------------- | ----------------------------- | ---------------------------------------------------- |
+| declares the parameter | allowed (it was left out)     | allowed                                              |
+| has no such parameter  | **blocked** (`missing_param`) | allowed (it belongs to another tool)                 |
+| too loose to tell      | **blocked** (`missing_param`) | **blocked**, unless the call has no arguments        |
+
+Under a broad rule a misspelled name guards nothing, so run `tripwire check`
+after editing policy: it fails when no matching tool has the parameter.
+
+Email parameters may include a display name: `Jane <jane@acme.com>` is traced
+by its address, and the name is ignored. Several addresses must be sent as an
+array, not one comma-separated string.
+
+**Values the agent wrote.** Arguments of any call not annotated
+`readOnlyHint: true` are remembered. If a trusted tool later returns such a
+value, it does not count as trusted unless a trusted tool had returned it
+before the write. Annotate lookup tools `readOnlyHint: true`; otherwise looking
+up a value taken from a document stops later trusted results from vouching for
+it in that session.
 
 | Requirement           | Meaning                                                                                           |
 | --------------------- | ------------------------------------------------------------------------------------------------- |

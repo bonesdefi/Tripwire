@@ -58,6 +58,8 @@ Assumptions and limits:
 | Re-encoding evasion (case changes, stripped `0x`, whitespace, `12,500` vs `12500`)                            | Values are indexed and traced via tagged normal forms; trivially re-encoded values resolve to the same origin.                                                                 |
 | Hallucinated / carried-in values (addresses or amounts from nowhere)                                          | No origin in session history → `unknown_provenance` → blocked under fail-closed policy.                                                                                        |
 | Trust laundering via echo (query a trusted tool with the attacker's value so its error/response "blesses" it) | A result never confers its tool's trust label on values present in the call's own arguments, and failed executions are never indexed as evidence.                              |
+| Trust laundering via write-then-read (store the attacker's value in a trusted record, then fetch it)          | Arguments of calls not annotated read-only are remembered before the call runs. A trusted result repeating one is downgraded to untrusted and marked `agent_written`.          |
+| Hiding a value where policy is not looking (nested objects, a trusted decoy beside it)                        | Bare names are checked at every depth. A guarded parameter that cannot be found blocks the call unless the tool's schema shows it may be left out.                             |
 
 Assumptions and limits — **read these as attack surface**, because adversaries
 who read this source will:
@@ -75,6 +77,10 @@ who read this source will:
   trusted origin satisfies `provenance: trusted`). An attacker who mirrors the
   _real_ value gains nothing; an attacker who plants their value in a trusted
   source has already won upstream of Tripwire.
+- **Write tracking is per session and by value.** A value written in one
+  session and read in another is not caught, nor is one the upstream
+  transforms between write and read. It also relies on `readOnlyHint`: a tool
+  that claims to be read-only but stores its input defeats it.
 - **Coverage follows policy.** Only parameters listed in `sensitive_params`
   are traced. An unlisted parameter (a memo used for exfiltration, a quantity
   field on an unguarded tool) passes untraced. Policy review is part of the
