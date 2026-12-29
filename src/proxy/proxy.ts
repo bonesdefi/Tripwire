@@ -23,8 +23,9 @@ import {
   type DeclaredIntentRecord,
 } from '../intent/declare.js';
 import type { DefaultsConfig, RuleConfig, UpstreamConfig } from '../policy/config.js';
-import { findRule } from '../policy/match.js';
+import { findRule, isExactToolRule } from '../policy/match.js';
 import { ProvenanceIndex, indexExecution, type Origin } from '../provenance/index.js';
+import { mayOmit } from '../provenance/params.js';
 import { evaluateTier1 } from '../provenance/tier1.js';
 import { canonicalHash } from '../receipts/canonical.js';
 import { ReceiptLedger } from '../receipts/ledger.js';
@@ -257,7 +258,14 @@ export class TripwireProxy {
     let tier1Annotations: Record<string, unknown> = {};
     let tier1Origins: Record<string, Origin[]> = {};
     if (rule !== undefined && rule.verify.tiers.includes('provenance')) {
-      const tier1 = evaluateTier1(rule.sensitive_params, args, this.provenance);
+      const tier1 = evaluateTier1(rule.sensitive_params, args, this.provenance, (param) =>
+        mayOmit({
+          schema: upstream.getCachedTool(parsed.tool)?.inputSchema,
+          param,
+          args,
+          exactRule: isExactToolRule(rule.match),
+        }),
+      );
       if (!tier1.ok) {
         this.audit.append('tool_call_blocked', {
           tool: name,
@@ -275,6 +283,7 @@ export class TripwireProxy {
               tool: o.tool,
               trust: o.trust,
               receipt_seq: o.receipt_seq,
+              ...(o.agent_written === true ? { agent_written: true } : {}),
             })),
           })),
           latency_ms: Date.now() - startedAt,
@@ -332,6 +341,12 @@ export class TripwireProxy {
           rule.verify.on_fail === 'hold' ? holdBlock(name) : consensusFailedBlock(name, consensus),
         );
       }
+    }
+
+    // Anything not declared read-only may store its arguments, so remember
+    // them before the call runs (even a call that errors may have written).
+    if (upstream.getCachedTool(parsed.tool)?.annotations?.readOnlyHint !== true) {
+      this.provenance.noteWrite(args);
     }
 
     let result: CallToolResult;

@@ -53,11 +53,19 @@ export {
 export {
   findRule,
   globToRegExp,
+  isExactToolRule,
   matchesRule,
   type MatchContext,
   type RuleMatch,
 } from './policy/match.js';
-export { MAX_FORMS_PER_RESULT, extractForms, normalForms } from './provenance/extract.js';
+export {
+  MAX_FORMS_PER_RESULT,
+  extractArgForms,
+  extractForms,
+  lookupForm,
+  normalForms,
+} from './provenance/extract.js';
+export { findParam, mayOmit, schemaDeclares } from './provenance/params.js';
 export { ProvenanceIndex, type Origin, type TrustLabel } from './provenance/index.js';
 export {
   evaluateTier1,

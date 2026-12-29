@@ -49,14 +49,20 @@ export function describeEntry(entry: AuditEntry): string | undefined {
 function blockReason(code: string, data: Record<string, unknown>): string {
   switch (code) {
     case 'provenance_violation': {
-      const violations = data.violations as { param: string; reason: string }[] | undefined;
+      const violations = data.violations as
+        | { param: string; reason: string; origins?: { agent_written?: boolean }[] }[]
+        | undefined;
       const detail = violations
         ?.map((v) =>
           v.reason === 'untrusted_provenance'
-            ? `"${v.param}" came only from untrusted content`
+            ? v.origins?.some((o) => o.agent_written === true)
+              ? `"${v.param}" was only repeated back after the agent wrote it itself`
+              : `"${v.param}" came only from untrusted content`
             : v.reason === 'unknown_provenance'
               ? `"${v.param}" appeared in no tool result this session`
-              : `"${v.param}" could not be traced`,
+              : v.reason === 'missing_param'
+                ? `the policy protects "${v.param}", but the call had no such input`
+                : `"${v.param}" could not be traced`,
         )
         .join('; ');
       return detail ?? 'a protected value had no acceptable source';

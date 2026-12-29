@@ -155,9 +155,11 @@ describe('evaluateTier1', () => {
     expect(result.violations[0]?.reason).toBe('untraceable_param');
   });
 
-  it('skips sensitive params that were not provided', () => {
-    const result = evaluateTier1(sensitive, { currency: 'USDC' }, poisonedSessionIndex());
-    expect(result.ok).toBe(true);
+  it('blocks absent sensitive params unless they may be omitted', () => {
+    const args = { currency: 'USDC' };
+    const blocked = evaluateTier1(sensitive, args, poisonedSessionIndex());
+    expect(blocked.violations.map((v) => v.reason)).toEqual(['missing_param', 'missing_param']);
+    expect(evaluateTier1(sensitive, args, poisonedSessionIndex(), () => true).ok).toBe(true);
   });
 
   it('previews long values without echoing them in full', () => {

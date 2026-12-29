@@ -5,7 +5,8 @@ import {
   resolveHttpAuth,
   type TripwireConfig,
 } from '../policy/config.js';
-import { globToRegExp } from '../policy/match.js';
+import { globToRegExp, isExactToolRule, matchesRule, type MatchContext } from '../policy/match.js';
+import { schemaDeclares } from '../provenance/params.js';
 import { Upstream } from '../proxy/upstream.js';
 import { namespaceTool } from '../proxy/proxy.js';
 
@@ -73,6 +74,7 @@ export async function runCheck(configPath: string): Promise<boolean> {
 
   // 3. Each tool server actually starts and lists tools.
   const knownTools: string[] = [];
+  const toolDetails: (MatchContext & { schema: unknown })[] = [];
   for (const upstreamConfig of config.upstreams) {
     try {
       const upstream = await withTimeout(
@@ -82,6 +84,14 @@ export async function runCheck(configPath: string): Promise<boolean> {
       );
       const tools = await upstream.listTools();
       knownTools.push(...tools.map((t) => namespaceTool(upstreamConfig.name, t.name)));
+      toolDetails.push(
+        ...tools.map((t) => ({
+          tool: namespaceTool(upstreamConfig.name, t.name),
+          upstream: upstreamConfig.name,
+          annotations: t.annotations,
+          schema: t.inputSchema,
+        })),
+      );
       add(
         'ok',
         `Server "${upstreamConfig.name}" starts and offers ${tools.length} tool${tools.length === 1 ? '' : 's'} (${upstreamConfig.trust}).`,
@@ -121,6 +131,30 @@ export async function runCheck(configPath: string): Promise<boolean> {
         );
       } else {
         add('ok', `Rule ${index + 1} ("${label}") matches at least one real tool.`);
+      }
+    }
+
+    // A misspelled input name guards nothing, so say so loudly.
+    const matched = toolDetails.filter((t) => matchesRule(rule.match, t));
+    for (const param of matched.length > 0 ? Object.keys(rule.sensitive_params) : []) {
+      const declared = matched.map((t) => schemaDeclares(t.schema, param));
+      if (declared.includes('yes')) continue;
+      if (declared.includes('unknown')) {
+        add(
+          'warn',
+          `Rule ${index + 1} protects the input "${param}", but the tool does not ` +
+            'describe its inputs fully enough to confirm that name. Calls without ' +
+            'it will be blocked.',
+        );
+      } else {
+        add(
+          'fail',
+          `Rule ${index + 1} protects the input "${param}", but no tool it matches has ` +
+            'an input with that name. Check the spelling in sensitive_params. ' +
+            (isExactToolRule(rule.match)
+              ? 'Until then every call to this tool is blocked.'
+              : 'Until then that input is NOT protected.'),
+        );
       }
     }
 

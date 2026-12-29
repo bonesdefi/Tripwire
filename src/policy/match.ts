@@ -48,6 +48,11 @@ export function matchesRule(match: RuleMatch, ctx: MatchContext): boolean {
   return true;
 }
 
+/** True when the rule names one specific tool rather than a family of them. */
+export function isExactToolRule(match: RuleMatch): boolean {
+  return match.tool !== undefined && !/[*?]/.test(match.tool);
+}
+
 /** Return the first rule whose match clause accepts the context. */
 export function findRule<R extends { match: RuleMatch }>(
   rules: readonly R[],
