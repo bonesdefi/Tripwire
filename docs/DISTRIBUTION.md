@@ -10,7 +10,7 @@ The package is `tripwire-mcp` (the `tripwire` command). The name is available.
 
 ```sh
 npm login
-npm publish        # runs prepublishOnly: typecheck + lint + build + 155 tests
+npm publish        # runs prepublishOnly: typecheck + lint + build + 181 tests
 ```
 
 `prepublishOnly` refuses to publish unless the full suite is green, and `files`

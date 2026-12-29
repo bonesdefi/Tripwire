@@ -192,7 +192,7 @@ one, with these properties:
   (which must carry full values to be useful) are written mode 0600.
 - The components adversaries will probe first — canonical serialization,
   value extraction/normalization, policy matching, panel aggregation — carry
-  the densest test coverage in the repo (147 deterministic tests, no live
+  the densest test coverage in the repo (181 deterministic tests, no live
   calls in CI).
 
 ## Research anchors

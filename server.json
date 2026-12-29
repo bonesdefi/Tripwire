@@ -3,7 +3,7 @@
   "name": "io.github.bonesdefi/tripwire",
   "title": "Tripwire",
   "description": "Security gateway for MCP agents: blocks prompt-injection-driven tool calls before they execute.",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "websiteUrl": "https://github.com/bonesdefi/Tripwire#readme",
   "repository": {
     "url": "https://github.com/bonesdefi/Tripwire",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "tripwire-mcp",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "transport": {
         "type": "stdio"
       },
